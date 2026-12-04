@@ -1,0 +1,14 @@
+build/
+install/
+log/
+__pycache__/
+.pytest_cache/
+
+# Clearpath-generated (regenerated from config/robot.yaml)
+config/*.urdf.xacro
+config/*.srdf*
+config/platform/
+config/manipulators/
+config/sensors/
+config/robot.urdf*
+config/launch/
