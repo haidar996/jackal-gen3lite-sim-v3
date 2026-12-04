@@ -720,8 +720,21 @@ ros2 run jackal_gen3lite_teleop keyboard_teleop \
 
 ---
 
-## 15. Demo video
+## 15. Demo videos
 
-Week 1 demo (2-3 min): show the robot in Gazebo and RViz, drive the base with the
-arrow keys, jog the arm with W/X/A/D/Q/E, return it with R, and open/close the
-gripper with O/C.
+Week 1 demo, recorded through the real keyboard teleop path. The operator controls
+the view in both videos; the demo script does not move the camera.
+
+**Gazebo** (86 s): base forward/backward/rotate, arm up/down/left/right/forward/
+backward, ready pose, and gripper open/close.
+
+[![Gazebo demo](docs/gazebo_week1_demo_preview.gif)](docs/gazebo_week1_demo.mp4)
+
+**RViz** (91 s): the same sequence with fixed frame `odom`, RobotModel and TF.
+
+[![RViz demo](docs/rviz_week1_demo_preview.gif)](docs/rviz_week1_demo.mp4)
+
+The key sequence is scripted in `scripts/demo_week1.py`. It runs the keyboard node
+in a pseudo-terminal and injects real key events, so the demo exercises the same
+teleop code path as manual keystrokes. It cleans stale keyboard nodes before
+starting and kills its own process group at the end.
