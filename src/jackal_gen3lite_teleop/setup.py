@@ -14,6 +14,8 @@ setup(
         ('share/' + package, ['package.xml']),
         (os.path.join('share', package, 'launch'), glob('launch/*.py')),
         (os.path.join('share', package, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package, 'worlds'), glob('worlds/*.sdf')),
+        (os.path.join('share', package, 'rviz'), glob('rviz/*.rviz')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -25,6 +27,11 @@ setup(
         'console_scripts': [
             'ground_truth_odom = jackal_gen3lite_teleop.ground_truth_odom:main',
             'keyboard_teleop = jackal_gen3lite_teleop.keyboard_teleop:main',
+            'substation_markers = jackal_gen3lite_teleop.substation_markers:main',
+            'make_substation_world = jackal_gen3lite_teleop.make_substation_world:main',
+            'target_marker = jackal_gen3lite_teleop.target_marker:main',
+            'depth_view = jackal_gen3lite_teleop.depth_view:main',
+            'whole_body = jackal_gen3lite_teleop.whole_body_cartesian:main',
         ],
     },
 )

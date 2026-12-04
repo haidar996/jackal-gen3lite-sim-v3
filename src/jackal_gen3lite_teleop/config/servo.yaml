@@ -19,7 +19,7 @@ use_smoothing: true
 smoothing_filter_plugin_name: "online_signal_smoothing::ButterworthFilterPlugin"
 is_primary_planning_scene_monitor: true
 check_octomap_collisions: false
-check_collisions: true
+check_collisions: false
 collision_check_rate: 10.0
 self_collision_proximity_threshold: 0.01
 scene_collision_proximity_threshold: 0.02
@@ -27,3 +27,5 @@ lower_singularity_threshold: 100.0
 hard_stop_singularity_threshold: 200.0
 joint_limit_margins: [0.1]
 halt_all_joints_in_cartesian_mode: true
+
+halt_all_joints_in_joint_mode: false

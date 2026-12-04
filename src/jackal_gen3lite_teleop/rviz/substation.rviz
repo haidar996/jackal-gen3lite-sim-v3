@@ -1,0 +1,497 @@
+Panels:
+- Class: rviz_common/Displays
+  Help Height: 78
+  Name: Displays
+  Property Tree Widget:
+    Expanded:
+    - /Global Options1
+    Splitter Ratio: 0.5
+  Tree Height: 371
+- Class: rviz_common/Selection
+  Name: Selection
+- Class: rviz_common/Tool Properties
+  Expanded: null
+  Name: Tool Properties
+  Splitter Ratio: 0.5886790156364441
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Class: rviz_default_plugins/InteractiveMarkers
+    Enabled: true
+    Interactive Markers Namespace: /camera_target
+    Name: Camera target
+    Show Axes: false
+    Show Descriptions: true
+    Show Visual Aids: false
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Substation
+    Namespaces: {}
+    Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /substation
+    Value: true
+  - Alpha: 0.5
+    Cell Size: 1
+    Class: rviz_default_plugins/Grid
+    Color: 160; 160; 164
+    Enabled: true
+    Line Style:
+      Line Width: 0.029999999329447746
+      Value: Lines
+    Name: Grid
+    Normal Cell Count: 0
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0
+    Plane: XY
+    Plane Cell Count: 30
+    Reference Frame: <Fixed Frame>
+    Value: true
+  - Alpha: 1
+    Class: rviz_default_plugins/RobotModel
+    Collision Enabled: false
+    Description File: ''
+    Description Source: Topic
+    Description Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: robot_description
+    Enabled: true
+    Links:
+      All Links Enabled: true
+      Expand Joint Details: false
+      Expand Link Details: false
+      Expand Tree: false
+      Link Tree Style: Links in Alphabetic Order
+      base_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      camera_0_bottom_screw_frame:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      camera_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      camera_1_bottom_screw_frame:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      camera_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      chassis_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      fath_pivot_0_hinge_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      fath_pivot_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      fath_pivot_0_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      fath_pivot_1_hinge_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      fath_pivot_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      fath_pivot_1_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      front_bumper_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      front_left_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      front_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      front_right_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_2_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_extension_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_extension_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_mount_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      gps_mount_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      imu_1_base_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      imu_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      imu_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      lidar2d_0_laser:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      lidar2d_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      lidar2d_1_laser:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      lidar2d_1_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      lidar2d_3_laser:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      lidar2d_3_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      lidar3d_0_laser:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      lidar3d_0_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      mid_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      navsat_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rear_bumper_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rear_left_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rear_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+      rear_right_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      velodyne_mount_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+    Mass Properties:
+      Inertia: false
+      Mass: false
+    Name: RobotModel
+    TF Prefix: ''
+    Update Interval: 0
+    Value: true
+    Visual Enabled: true
+  - Class: rviz_default_plugins/TF
+    Enabled: true
+    Frame Timeout: 15
+    Frames:
+      All Enabled: true
+      base_link:
+        Value: true
+      camera_0_bottom_screw_frame:
+        Value: true
+      camera_0_link:
+        Value: true
+      camera_1_bottom_screw_frame:
+        Value: true
+      camera_1_link:
+        Value: true
+      chassis_link:
+        Value: true
+      fath_pivot_0_hinge_link:
+        Value: true
+      fath_pivot_0_link:
+        Value: true
+      fath_pivot_0_mount:
+        Value: true
+      fath_pivot_1_hinge_link:
+        Value: true
+      fath_pivot_1_link:
+        Value: true
+      fath_pivot_1_mount:
+        Value: true
+      front_bumper_link:
+        Value: true
+      front_left_wheel_link:
+        Value: true
+      front_mount:
+        Value: true
+      front_right_wheel_link:
+        Value: true
+      gps_1_link:
+        Value: true
+      gps_2_link:
+        Value: true
+      gps_extension_0_link:
+        Value: true
+      gps_extension_1_link:
+        Value: true
+      gps_mount_0_link:
+        Value: true
+      gps_mount_1_link:
+        Value: true
+      imu_1_base_link:
+        Value: true
+      imu_1_link:
+        Value: true
+      imu_link:
+        Value: true
+      lidar2d_0_laser:
+        Value: true
+      lidar2d_0_link:
+        Value: true
+      lidar2d_1_laser:
+        Value: true
+      lidar2d_1_link:
+        Value: true
+      lidar2d_3_laser:
+        Value: true
+      lidar2d_3_link:
+        Value: true
+      lidar3d_0_laser:
+        Value: true
+      lidar3d_0_link:
+        Value: true
+      mid_mount:
+        Value: true
+      navsat_link:
+        Value: true
+      odom:
+        Value: true
+      rear_bumper_link:
+        Value: true
+      rear_left_wheel_link:
+        Value: true
+      rear_mount:
+        Value: true
+      rear_right_wheel_link:
+        Value: true
+      robot/base_link/imu_link:
+        Value: true
+      robot/base_link/navsat_link:
+        Value: true
+      velodyne_mount_link:
+        Value: true
+    Marker Scale: 0.5
+    Name: TF
+    Show Arrows: true
+    Show Axes: true
+    Show Names: false
+    Tree:
+      base_link:
+        chassis_link:
+          front_left_wheel_link: {}
+          front_right_wheel_link: {}
+          imu_link:
+            robot/base_link/imu_link: {}
+          mid_mount:
+            front_mount:
+              fath_pivot_0_link:
+                fath_pivot_0_hinge_link:
+                  fath_pivot_0_mount:
+                    camera_0_bottom_screw_frame:
+                      camera_0_link: {}
+              lidar2d_0_link:
+                lidar2d_0_laser: {}
+              lidar2d_3_link:
+                lidar2d_3_laser: {}
+            gps_extension_0_link:
+              gps_mount_0_link:
+                gps_1_link: {}
+            gps_extension_1_link:
+              gps_mount_1_link:
+                gps_2_link: {}
+            rear_mount:
+              fath_pivot_1_link:
+                fath_pivot_1_hinge_link:
+                  fath_pivot_1_mount:
+                    camera_1_bottom_screw_frame:
+                      camera_1_link: {}
+              lidar2d_1_link:
+                lidar2d_1_laser: {}
+            velodyne_mount_link:
+              lidar3d_0_link:
+                lidar3d_0_laser: {}
+          navsat_link:
+            robot/base_link/navsat_link: {}
+          rear_left_wheel_link: {}
+          rear_right_wheel_link: {}
+        front_bumper_link: {}
+        imu_1_base_link:
+          imu_1_link: {}
+        rear_bumper_link: {}
+      odom: {}
+    Update Interval: 0
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Enabled: true
+    Max Value: 1
+    Median window: 5
+    Min Value: 0
+    Name: Camera RGB
+    Normalize Range: false
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /j100_0001/sensors/camera_0/color/image
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Enabled: true
+    Max Value: 1
+    Median window: 5
+    Min Value: 0
+    Name: Camera depth
+    Normalize Range: false
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /j100_0001/sensors/camera_0/depth/image_color
+    Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 60; 60; 70
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+  - Class: rviz_default_plugins/Interact
+    Hide Inactive Objects: true
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  - Class: rviz_default_plugins/FocusCamera
+  - Class: rviz_default_plugins/Measure
+    Line color: 128; 128; 0
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 3.0
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.5
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.5
+      Target Frame: base_link
+      Value: Orbit (rviz)
+      Yaw: 3.6
+    Saved: null
+Window Geometry:
+  Displays:
+    collapsed: false
+  Camera RGB:
+    collapsed: false
+  Camera depth:
+    collapsed: false
+  Height: 1016
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd00000002000000000000012c000003e7fc0200000001fb000000100044006900730070006c0061007900730100000011000003e70000001a00ffffff0000000100000280000003e7fc0200000002fb0000001400430061006d00650072006100200052004700420100000011000001f10000001a00fffffffb0000001800430061006d0065007200610020006400650070007400680100000208000001f00000001a00ffffff000003c8000003e700000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Selection:
+    collapsed: false
+  Tool Properties:
+    collapsed: false
+  Width: 1920
+  X: 0
+  Y: 0

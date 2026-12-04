@@ -27,3 +27,16 @@ manipulators:
         model: kinova_2f_lite
         xyz: [0.0, 0.0, 0.0]
         rpy: [0.0, 0.0, 0.0]
+
+sensors:
+  camera:
+    - model: intel_realsense
+      ros_parameters:
+        intel_realsense:
+          device_type: d455
+      name: camera_0
+      parent: arm_0_end_effector_link
+      xyz: [-0.0605, -0.0475, 0.034]
+      rpy: [0.0, -1.5708, 0.0]
+      urdf_enabled: true
+      launch_enabled: true

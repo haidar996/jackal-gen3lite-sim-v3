@@ -738,3 +738,378 @@ The key sequence is scripted in `scripts/demo_week1.py`. It runs the keyboard no
 in a pseudo-terminal and injects real key events, so the demo exercises the same
 teleop code path as manual keystrokes. It cleans stale keyboard nodes before
 starting and kills its own process group at the end.
+
+---
+
+## 16. Week 2 — substation room, D455, marker and whole-body motion
+
+Week 2 adds:
+
+- a 12 × 8 × 4 m substation room in both Gazebo and RViz,
+- an Intel RealSense D455 eye-in-hand camera,
+- an RViz interactive marker for the camera target,
+- a whole-body controller that moves the base and arm together,
+- live RGB and depth images in RViz.
+
+### 16.1 Substation room
+
+The room has one source of truth:
+
+```text
+substation_spec.py
+   ├── make_substation_world.py  → worlds/substation.sdf  → Gazebo
+   └── substation_markers.py     → /substation MarkerArray → RViz
+```
+
+Files:
+
+| File | Purpose |
+|---|---|
+| `substation_spec.py` | room definition: floor, walls, door, 8 switchgear units, RMU, transformer, LV boards, battery racks, cable tray, lights |
+| `make_substation_world.py` | generates `worlds/substation.sdf` from the spec |
+| `worlds/substation.sdf` | Gazebo world |
+| `substation_markers.py` | publishes the same room as `/substation` markers in `odom` |
+| `rviz/substation.rviz` | RViz layout: room, robot, TF, camera images, interactive marker |
+
+Regenerate the Gazebo world after editing the spec:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3/src/jackal_gen3lite_teleop
+ros2 run jackal_gen3lite_teleop make_substation_world
+```
+
+The launch `substation_sim.launch.py` starts:
+
+```text
+Gazebo substation world
++ robot from our pre-generated config (generate:=false)
++ ground truth odom
++ /substation room markers
++ target_marker
++ depth_view
++ RViz
+```
+
+Launch arguments:
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `setup_path` | `~/jackal_gen3lite_sim_v3/config/` | generated config |
+| `headless` | `false` | Gazebo server only |
+| `rviz` | `true` | start RViz |
+| `use_sim_time` | `true` | Gazebo clock |
+| `namespace` | `j100_0001` | robot namespace |
+| `use_ground_truth` | `true` | ground truth odom |
+| `publish_links` | `true` | debug link markers/JSON |
+| `use_target_marker` | `true` | start the interactive target |
+| `use_depth_view` | `true` | start depth colour conversion |
+
+### 16.2 Intel RealSense D455 eye-in-hand
+
+The camera is added in two places.
+
+`config/robot.yaml`:
+
+```yaml
+sensors:
+  camera:
+    - model: intel_realsense
+      ros_parameters:
+        intel_realsense:
+          device_type: d455
+      name: camera_0
+      parent: arm_0_end_effector_link
+      xyz: [-0.0605, -0.0475, 0.034]
+      rpy: [0.0, -1.5708, 0.0]
+      urdf_enabled: true
+      launch_enabled: true
+```
+
+`config/urdf/robot.urdf.xacro`:
+
+```xml
+<xacro:include filename="$(find clearpath_sensors_description)/urdf/intel_realsense.urdf.xacro"/>
+<xacro:intel_realsense name="camera_0" parent_link="arm_0_end_effector_link"
+                       update_rate="30" image_height="480" image_width="640" model="d455">
+  <origin xyz="-0.0605 -0.0475 0.034" rpy="0.0 -1.5708 0.0"/>
+</xacro:intel_realsense>
+```
+
+After changing these, regenerate and build:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+./scripts/generate_config.sh
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+```
+
+Camera topics:
+
+```text
+/j100_0001/sensors/camera_0/color/image
+/j100_0001/sensors/camera_0/color/camera_info
+/j100_0001/sensors/camera_0/depth/image
+/j100_0001/sensors/camera_0/depth/camera_info
+/j100_0001/sensors/camera_0/points
+```
+
+The depth stream is `32FC1` in metres, near 0.3 m, far 100 m.
+
+`depth_view.py` subscribes to `depth/image` and publishes a colourised image:
+
+```text
+/j100_0001/sensors/camera_0/depth/image_color
+```
+
+It uses a logarithmic colour map from **0.3 m to 8.0 m**, marks invalid depth grey, and adds a scale bar. It only publishes when something is subscribed.
+
+RViz displays:
+
+```text
+Camera RGB   → /j100_0001/sensors/camera_0/color/image
+Camera depth → /j100_0001/sensors/camera_0/depth/image_color
+```
+
+### 16.3 Interactive camera target
+
+`target_marker.py` publishes:
+
+```text
+/camera_target_pose            PoseStamped, frame odom, 10 Hz
+```
+
+and serves an interactive marker in namespace:
+
+```text
+/camera_target
+```
+
+Default target: `(1.0, 0.0, 0.6)` in `odom`.
+
+To use it in RViz:
+
+1. Select the **Interact** tool (hand/arrow icon).
+2. Drag the **Camera target** marker:
+   - axis arrows move it,
+   - rings rotate it,
+   - the orange arrow body is the free move/rotate control.
+
+The arrow direction is the desired camera look direction.
+
+### 16.4 Whole-body controller
+
+Node: `whole_body_cartesian.py`.
+Launch: `whole_body.launch.py`.
+
+The controller treats the **camera as the end effector**. It uses:
+
+```text
+quintic Cartesian reference
++ PD task-space feedback
++ direct base placement
++ arm Jacobian compensation
+```
+
+Control pipeline:
+
+```text
+1. target pose → quintic reference pose and feedforward twist
+2. camera pose from ground truth base + joint states
+3. desired camera twist:
+      ξ = ξ_ff + Kp·e + Kd·(ξ_ff − ξ_actual)
+4. base placement:
+      bearing, distance, comfort_range(target height)
+      v_base = base_distance_gain·(distance−desired)·cos(bearing)
+      ω_base = base_bearing_gain·bearing
+5. arm compensation:
+      ξ_arm = ξ − J_base·[v_base, ω_base]
+      q̇ = J_armᵀ(J_arm J_armᵀ + λ²I)⁻¹ ξ_arm
+6. joint-limit avoidance
+7. publish base TwistStamped and arm JointJog
+```
+
+Key parameters:
+
+| Parameter | Value |
+|---|---|
+| `kp_position` | 1.5 |
+| `kp_rotation` | 1.0 |
+| `kd_position` | 0.4 |
+| `kd_rotation` | 0.3 |
+| `max_camera_linear` | 0.6 m/s |
+| `max_camera_angular` | 1.5 rad/s |
+| `max_base_linear` | 0.5 m/s |
+| `max_base_angular` | 1.0 rad/s |
+| `max_joint` | 1.0 rad/s |
+| `base_distance_gain` | 2.0 |
+| `base_bearing_gain` | 3.0 |
+| `max_base_accel` | 1.5 |
+| `max_base_angular_accel` | 3.0 |
+| `max_joint_accel` | 3.0 |
+| `trajectory_min_duration` | 1.5 s |
+| `trajectory_max_duration` | 8.0 s |
+
+The base placement controller keeps the target inside the arm comfort range:
+
+```text
+far target     → base drives forward
+low/close target → base backs away
+side target    → base turns toward it
+```
+
+The arm compensates for the base motion so the camera still tracks the target.
+
+Servo is used only as the arm executor:
+
+```text
+Servo command type: JOINT_JOG
+base: /j100_0001/cmd_vel
+arm:  /j100_0001/servo_node/delta_joint_cmds
+```
+
+`servo.yaml` changes for whole-body mode:
+
+```yaml
+check_collisions: false
+halt_all_joints_in_joint_mode: false
+```
+
+Joint-limit avoidance in the controller keeps each joint inside the URDF limits
+with a safety margin and backs away from a limit instead of pushing into it.
+
+The node starts **disabled**:
+
+```text
+/whole_body/enable   std_srvs/SetBool
+/whole_body/status   std_msgs/String
+```
+
+### 16.5 Run Week 2
+
+Build once:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+source install/setup.bash
+```
+
+#### Terminal 1 — sim + RViz
+
+```bash
+ros2 launch jackal_gen3lite_teleop substation_sim.launch.py rviz:=true
+```
+
+#### Terminal 2 — Servo
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/jackal_gen3lite_sim_v3/install/setup.bash
+ros2 launch jackal_gen3lite_teleop servo.launch.py
+```
+
+Wait for `Servo initialized successfully`.
+
+#### Terminal 3 — whole body
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/jackal_gen3lite_sim_v3/install/setup.bash
+ros2 launch jackal_gen3lite_teleop whole_body.launch.py
+```
+
+#### Terminal 4 — enable
+
+```bash
+ros2 service call /whole_body/enable std_srvs/srv/SetBool "{data: true}"
+```
+
+Use the **Interact** tool in RViz and drag the Camera target marker.
+
+#### Disable
+
+```bash
+ros2 service call /whole_body/enable std_srvs/srv/SetBool "{data: false}"
+```
+
+### 16.6 Important Week 2 topics
+
+| Topic / service | Meaning |
+|---|---|
+| `/camera_target_pose` | desired camera pose from the marker |
+| `/camera_target` | interactive marker namespace |
+| `/substation` | room markers for RViz |
+| `/j100_0001/sensors/camera_0/color/image` | RGB image |
+| `/j100_0001/sensors/camera_0/depth/image` | depth in metres |
+| `/j100_0001/sensors/camera_0/depth/image_color` | colourised depth |
+| `/j100_0001/sensors/camera_0/points` | point cloud |
+| `/j100_0001/ground_truth/odom` | base pose used by the controller |
+| `/j100_0001/cmd_vel` | base command |
+| `/j100_0001/servo_node/delta_joint_cmds` | arm joint velocity command |
+| `/whole_body/enable` | enable/disable motion |
+| `/whole_body/status` | controller state and errors |
+
+### 16.7 Important Week 2 lessons
+
+- Do **not** run `keyboard_teleop` while the whole-body controller is enabled.
+  Both publish `/j100_0001/cmd_vel`, and stale nodes will override each other.
+- Stale `twist_server_node` instances use a higher `twist_mux` priority. If the
+  base ignores commands, check:
+
+  ```bash
+  ros2 node list | grep -E "whole_body|servo_node|twist_server_node|keyboard_teleop"
+  ```
+
+  There should be exactly one `servo_node`, one `twist_server_node`, and no
+  `keyboard_teleop`.
+- If Servo reports `code: 6` (`Close to a joint bound`), the arm is at a joint
+  limit. The controller now retreats from limits, and
+  `halt_all_joints_in_joint_mode: false` lets the other joints move.
+- The whole-body controller currently uses **no collision checking**. The task
+  acceptance still requires collision-free motion, so this is the next step.
+- Localisation is still simulation ground truth.
+
+### 16.8 Week 2 files
+
+```text
+config/robot.yaml                         camera sensor block
+config/urdf/robot.urdf.xacro              D455 eye-in-hand mount
+config/overrides/*                        existing EKF/sensor overrides
+
+src/jackal_gen3lite_teleop/
+  config/servo.yaml                       JOINT_JOG, no collisions, joint halt off
+  launch/substation_sim.launch.py         room + ground truth + marker + RViz
+  launch/whole_body.launch.py             whole-body node
+  rviz/substation.rviz                    room, camera images, marker
+  worlds/substation.sdf                   generated room world
+  jackal_gen3lite_teleop/
+    substation_spec.py                    room source of truth
+    make_substation_world.py              Gazebo world generation
+    substation_markers.py                 RViz room markers
+    target_marker.py                      interactive camera target
+    depth_view.py                         colourised depth
+    whole_body_core.py                    kinematics/comfort helpers
+    whole_body_cartesian.py               whole-body controller
+
+scripts/launch_substation_markers.sh      room marker wrapper
+```
+
+## 17. Week 2 demo videos
+
+Week 2 adds the substation room, the D455 eye-in-hand camera, the RViz
+interactive target marker, whole-body base + arm motion, and the live RGB/depth
+views. The operator controls the view.
+
+**Week 2 demo** (59 s):
+
+[![Week 2 demo](docs/week2_preview.gif)](docs/week2.mp4)
+
+**Week 2 full demo** (76 s):
+
+[![Week 2 full demo](docs/week2_demo_preview.gif)](docs/week2_demo.mp4)
+
+The recordings were captured from the live Gazebo/RViz stack while moving the
+Camera target marker and driving the whole-body controller.

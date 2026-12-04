@@ -26,4 +26,9 @@
     <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
   </xacro:kinova_2f_lite>
 
+  <xacro:include filename="$(find clearpath_sensors_description)/urdf/intel_realsense.urdf.xacro"/>
+  <xacro:intel_realsense name="camera_0" parent_link="arm_0_end_effector_link" update_rate="30" image_height="480" image_width="640" model="d455">
+    <origin xyz="-0.0605 -0.0475 0.034" rpy="0.0 -1.5708 0.0"/>
+  </xacro:intel_realsense>
+
 </robot>
