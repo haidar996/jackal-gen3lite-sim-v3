@@ -639,97 +639,7 @@ ros2 action send_goal /j100_0001/arm_0_gripper_controller/gripper_cmd \
 
 ---
 
-## 13. Troubleshooting
-
-### A stale simulation causes controller errors
-
-Symptom:
-
-```text
-Controller already loaded, skipping load_controller
-Failed to configure controller
-```
-
-Stop old processes:
-
-```bash
-pkill -INT -f "[g]z sim"
-pkill -INT -f "[r]os2 launch"
-pkill -9 -f "[r]viz2"
-```
-
-### RViz does not open with `rviz:=true`
-
-Clearpath’s `robot_spawn.launch.py` only starts RViz inside its `generate:=true`
-branch. We use `generate:=false`, so `show_model.launch.py` starts RViz itself.
-
-### RViz opens but the robot is missing
-
-Check `odom -> base_link`:
-
-```bash
-ros2 node list | grep ground_truth
-ros2 run tf2_ros tf2_echo odom base_link \
-  --ros-args -r /tf:=/j100_0001/tf -r /tf_static:=/j100_0001/tf_static
-```
-
-If ground truth is not running, either start it (`use_ground_truth:=true`) or set
-RViz fixed frame to `base_link`.
-
-### `R` does not move the arm
-
-Servo’s 50 Hz joint-trajectory topic overrides the ready-pose action. The keyboard
-node pauses Servo first. If testing manually, pause it first:
-
-```bash
-ros2 service call /j100_0001/servo_node/pause_servo std_srvs/srv/SetBool "{data: true}"
-```
-
-then send the action, then:
-
-```bash
-ros2 service call /j100_0001/servo_node/pause_servo std_srvs/srv/SetBool "{data: false}"
-```
-
-### Arm does not move with Servo
-
-Check:
-
-```bash
-ros2 topic echo /j100_0001/servo_node/status
-ros2 control list_controllers -c /j100_0001/controller_manager
-```
-
-Common causes:
-
-- `Command type has not been set` -> keyboard did not switch Servo to TWIST,
-- `Command frame is ..., expected ...` -> wrong `arm_frame`,
-- `Waiting to receive robot state update` -> joint state remap is wrong,
-- singularity warnings -> move away from the straight-up pose.
-
-### Build fails with `launch/launch.py` missing
-
-A stale symlink from an earlier build:
-
-```bash
-rm -rf build install log
-colcon build --symlink-install
-```
-
-### Namespace mismatch
-
-`servo.yaml` hardcodes `/j100_0001/...` in `command_out_topic` and `joint_topic`.
-`keyboard_teleop.py` hardcodes `/j100_0001` in its parameter defaults. If the
-namespace changes, update these defaults or pass parameters:
-
-```bash
-ros2 run jackal_gen3lite_teleop keyboard_teleop \
-  --ros-args -p base_topic:=/NEW_NS/cmd_vel
-```
-
----
-
-## 14. Files added or modified
+## 13. Files added or modified
 
 | File | Purpose |
 |---|---|
@@ -751,7 +661,7 @@ ros2 run jackal_gen3lite_teleop keyboard_teleop \
 
 ---
 
-## 15. Demo videos
+## 14. Demo videos
 
 Week 1 demo, recorded through the real keyboard teleop path. The operator controls
 the view in both videos; the demo script does not move the camera.
@@ -772,7 +682,7 @@ starting and kills its own process group at the end.
 
 ---
 
-## 16. Week 2 — substation room, D455, marker and whole-body motion
+## 15. Week 2 — substation room, D455, marker and whole-body motion
 
 Week 2 adds:
 
@@ -782,7 +692,7 @@ Week 2 adds:
 - a whole-body controller that moves the base and arm together,
 - live RGB and depth images in RViz.
 
-### 16.1 Substation room
+### 15.1 Substation room
 
 The room has one source of truth:
 
@@ -835,7 +745,7 @@ Launch arguments:
 | `use_target_marker` | `true` | start the interactive target |
 | `use_depth_view` | `true` | start depth colour conversion |
 
-### 16.2 Intel RealSense D455 eye-in-hand
+### 15.2 Intel RealSense D455 eye-in-hand
 
 The camera is added in two places.
 
@@ -903,7 +813,7 @@ Camera RGB   → /j100_0001/sensors/camera_0/color/image
 Camera depth → /j100_0001/sensors/camera_0/depth/image_color
 ```
 
-### 16.3 Interactive camera target
+### 15.3 Interactive camera target
 
 `target_marker.py` publishes:
 
@@ -929,7 +839,7 @@ To use it in RViz:
 
 The arrow direction is the desired camera look direction.
 
-### 16.4 Whole-body controller
+### 15.4 Whole-body controller
 
 Node: `whole_body_cartesian.py`.
 Launch: `whole_body.launch.py`.
@@ -1017,7 +927,7 @@ The node starts **disabled**:
 /whole_body/status   std_msgs/String
 ```
 
-### 16.5 Run Week 2
+### 15.5 Run Week 2
 
 Build once:
 
@@ -1066,7 +976,7 @@ Use the **Interact** tool in RViz and drag the Camera target marker.
 ros2 service call /whole_body/enable std_srvs/srv/SetBool "{data: false}"
 ```
 
-### 16.6 Important Week 2 topics
+### 15.6 Important Week 2 topics
 
 | Topic / service | Meaning |
 |---|---|
@@ -1083,7 +993,7 @@ ros2 service call /whole_body/enable std_srvs/srv/SetBool "{data: false}"
 | `/whole_body/enable` | enable/disable motion |
 | `/whole_body/status` | controller state and errors |
 
-### 16.7 Important Week 2 lessons
+### 15.7 Important Week 2 lessons
 
 - Do **not** run `keyboard_teleop` while the whole-body controller is enabled.
   Both publish `/j100_0001/cmd_vel`, and stale nodes will override each other.
@@ -1103,7 +1013,7 @@ ros2 service call /whole_body/enable std_srvs/srv/SetBool "{data: false}"
   acceptance still requires collision-free motion, so this is the next step.
 - Localisation is still simulation ground truth.
 
-### 16.8 Week 2 files
+### 15.8 Week 2 files
 
 ```text
 config/robot.yaml                         camera sensor block
@@ -1128,7 +1038,7 @@ src/jackal_gen3lite_teleop/
 scripts/launch_substation_markers.sh      room marker wrapper
 ```
 
-## 17. Week 2 demo videos
+## 16. Week 2 demo videos
 
 Week 2 adds the substation room, the D455 eye-in-hand camera, the RViz
 interactive target marker, whole-body base + arm motion, and the live RGB/depth
