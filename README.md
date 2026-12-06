@@ -47,13 +47,6 @@ Clearpath stack, but adds the following modifications.
 - Week 2 RViz layout in `rviz/substation.rviz`.
 - Week 1 and Week 2 demo videos under `docs/`.
 
-### Current limitations
-
-- Whole-body motion does **not** do collision checking yet.
-- Localisation is still Gazebo ground truth.
-- Week 3 (RGB-D camera pose estimation against a 3D scene model) is the next
-  stage.
-
 ---
 
 ## 1. Model modifications
