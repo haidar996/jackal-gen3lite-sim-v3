@@ -18,6 +18,44 @@ Everything below refers to files in this repository.
 
 ---
 
+## What changed from version 1
+
+This repository is a staged rebuild of version 1. It keeps the same robot and
+Clearpath stack, but adds the following modifications.
+
+### Robot and localisation
+
+| | Version 1 | This version |
+|---|---|---|
+| IMU / GPS | stock J100 description | removed from `config/urdf/j100_no_imu_gps.urdf.xacro` |
+| EKF | enabled | disabled (`enable_ekf: false`) |
+| `odom -> base_link` | wheel odometry / EKF | Gazebo ground truth (`ground_truth_odom.py`) |
+| Generated config | edited in place | regenerated from `config/robot.yaml` and `config/overrides/` by `scripts/generate_config.sh` |
+| Simulation launch | version 1 scripts | `show_model.launch.py` with launch arguments |
+
+### Week 2 additions
+
+- `substation_spec.py` is the single source for the 12 × 8 × 4 m substation
+  room. It generates both `worlds/substation.sdf` for Gazebo and the
+  `/substation` markers for RViz.
+- Intel RealSense D455 eye-in-hand camera on `arm_0_end_effector_link`.
+- `target_marker.py`: interactive 6-DOF camera target pose.
+- `depth_view.py`: colourised depth stream for RViz.
+- `whole_body_cartesian.py`: whole-body controller that moves the base and arm
+  together, using a quintic reference, PD feedback, direct base placement and
+  arm Jacobian compensation.
+- Week 2 RViz layout in `rviz/substation.rviz`.
+- Week 1 and Week 2 demo videos under `docs/`.
+
+### Current limitations
+
+- Whole-body motion does **not** do collision checking yet.
+- Localisation is still Gazebo ground truth.
+- Week 3 (RGB-D camera pose estimation against a 3D scene model) is the next
+  stage.
+
+---
+
 ## 1. Model modifications
 
 ### 1.1 IMU and GPS removed from the J100 description
