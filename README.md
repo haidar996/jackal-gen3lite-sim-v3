@@ -53,6 +53,7 @@ Clearpath stack, but adds the following modifications.
 - A joystick mapping with calibration and a pattern mapping with no calibration.
 - Operator PDF guides under `docs/`.
 - Week 4 demo videos and screenshots under `docs/`.
+- A 19-slide teaching deck under `docs/`.
 
 ---
 
@@ -1185,6 +1186,12 @@ scripts/
 
 - [Joystick mode guide](docs/hand_teleop_guide.pdf)
 - [Pattern mode guide](docs/hand_teleop_patterns_guide.pdf)
+
+### 17.7 Teaching deck
+
+[Week 4 — Hand-Gesture Teleoperation](docs/Week4_Hand_Teleoperation.pdf) is a
+19-slide landscape deck covering the vision, software and ROS work, with gesture
+cards, video storyboards, all screenshots and the guide covers.
 
 ## 18. Week 4 demo videos
 
