@@ -10,7 +10,7 @@ following ways:
 - the built-in IMU and GPS are removed from the robot description,
 - the EKF/localisation stack is disabled,
 - simulation ground truth replaces EKF for `odom -> base_link`,
-- the base, arm and gripper are driven from one keyboard node,
+- the base, arm and gripper are driven by a keyboard node or camera-space hand gestures,
 - the arm is jogged with MoveIt Servo (no `move_group` needed),
 - sensor bridges, IMU filter and sensor diagnostics are removed.
 
@@ -46,6 +46,13 @@ Clearpath stack, but adds the following modifications.
   arm Jacobian compensation.
 - Week 2 RViz layout in `rviz/substation.rviz`.
 - Week 1 and Week 2 demo videos under `docs/`.
+
+### Week 4 additions
+
+- MediaPipe hand-landmark teleoperation with a live preview HUD.
+- A joystick mapping with calibration and a pattern mapping with no calibration.
+- Operator PDF guides under `docs/`.
+- Week 4 demo videos and screenshots under `docs/`.
 
 ---
 
@@ -1054,3 +1061,160 @@ views. The operator controls the view.
 
 The recordings were captured from the live Gazebo/RViz stack while moving the
 Camera target marker and driving the whole-body controller.
+
+## 17. Week 4 — hand-gesture teleoperation
+
+Week 4 adds camera-space hand control. MediaPipe detects 21 landmarks per hand
+and two nodes turn finger poses into base, arm and gripper commands:
+
+- **Joystick mode** (`hand_teleop.py`) — the right palm is a 2D joystick, a
+  pinch drives the gripper, and the left hand selects an arm axis. Press `C` to
+  calibrate the neutral pose.
+- **Pattern mode** (`hand_teleop_patterns.py`) — static finger patterns with no
+  calibration. This is the mode used in the Week 4 recordings.
+
+### 17.1 Right hand — base, gripper and pitch
+
+| Right-hand pattern | Action | Published field |
+|---|---|---|
+| index | base forward | `linear.x +` |
+| index + middle | base backward | `linear.x -` |
+| index + middle + ring | turn right | `angular.z -` |
+| index + middle + ring + pinky | turn left | `angular.z +` |
+| all five | gripper open | position `0.0` |
+| fist | gripper close | position `0.8` |
+| thumb | pitch + | `angular.y +` |
+
+No matching right pattern means the base command is zero. A fist is a gripper
+close, not a stop.
+
+### 17.2 Left hand — arm axes
+
+| Left-hand pattern | Action | Published field |
+|---|---|---|
+| index | +X | `linear.x +` |
+| index + thumb | -X | `linear.x -` |
+| index + middle | +Y | `linear.y +` |
+| index + middle + thumb | -Y | `linear.y -` |
+| index + middle + ring | +Z | `linear.z +` |
+| index + middle + ring + thumb | -Z | `linear.z -` |
+| index + middle + ring + pinky | +YAW | `angular.z +` |
+| all five | -YAW | `angular.z -` |
+| pinky | +ROLL | `angular.x +` |
+| pinky + thumb | -ROLL | `angular.x -` |
+| thumb | pitch - | `angular.y -` |
+
+The thumb flips the sign of each linear axis: index is +X, index + thumb is -X,
+and the same rule gives -Y from +Y and -Z from +Z. Pitch is shared: the right
+thumb raises pitch and the left thumb lowers it; showing both gives zero.
+
+### 17.3 Perception and safety
+
+- MediaPipe HandLandmarker, Tasks API, 2 hands, VIDEO mode.
+- About 18 ms per frame on this laptop; the webcam is the bottleneck.
+- Patterns need two agreeing frames; commands are published at 25 Hz.
+- Both hands lost for 0.25 s, or no fresh gesture for 0.25 s, publishes zeros.
+- `R` resets the pattern history; `Q` quits and publishes zeros.
+- The model is `data/models/hand_landmarker.task` and is not tracked in git.
+
+### 17.4 Run Week 4
+
+Terminal 1:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 launch jackal_gen3lite_teleop substation_sim.launch.py rviz:=true
+```
+
+Terminal 2:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 launch jackal_gen3lite_teleop servo.launch.py
+```
+
+Terminal 3 (pattern mode, no calibration):
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+QT_QPA_PLATFORM=xcb ./scripts/hand_teleop_patterns.sh
+```
+
+Joystick mode instead:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+./scripts/hand_teleop.sh
+```
+
+Preview only:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+.venv-hand/bin/python scripts/hand_preview_patterns.py
+```
+
+### 17.5 Week 4 files
+
+```text
+src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/
+  hand_backend.py             MediaPipe HandLandmarker wrapper
+  hand_gestures.py            joystick classifier
+  hand_patterns.py            pattern classifier
+  hand_overlay.py             shared HUD drawing
+  hand_pattern_overlay.py     pattern HUD
+  hand_teleop.py              joystick node
+  hand_teleop_patterns.py     pattern node
+
+src/jackal_gen3lite_teleop/launch/
+  hand_teleop.launch.py
+  hand_teleop_patterns.launch.py
+
+scripts/
+  hand_preview.py             joystick preview
+  hand_preview_patterns.py    pattern preview
+  hand_teleop.sh              venv wrapper, joystick
+  hand_teleop_patterns.sh     venv wrapper, pattern
+  make_hand_guide.py          joystick guide generator
+  make_pattern_guide.py       pattern guide generator
+```
+
+### 17.6 Operator guides
+
+- [Joystick mode guide](docs/hand_teleop_guide.pdf)
+- [Pattern mode guide](docs/hand_teleop_patterns_guide.pdf)
+
+## 18. Week 4 demo videos
+
+Both recordings are from the live Gazebo/RViz stack with the pattern node. The
+right hand drives the base and gripper, then the left hand moves the arm.
+
+**Week 4 — base and gripper** (49.5 s):
+
+[![Week 4 base and gripper](docs/week4_base_gripper_preview.gif)](docs/week4_base_gripper.mp4)
+
+**Week 4 — arm movement** (49.0 s):
+
+[![Week 4 arm movement](docs/week4_arm_preview.gif)](docs/week4_arm.mp4)
+
+The original WebM captures are `docs/week4_base and gripper movement.webm` and
+`docs/week4_arm movement.webm`. The MP4s were re-timed from the real frame counts
+(520 frames / 49.51 s and 604 frames / 48.95 s) because the WebM timestamps
+report 1000 fps.
+
+## 19. Week 4 screenshots
+
+Selected frames from the live run. The full set is in [`docs/pics`](docs/pics).
+
+| | |
+|---|---|
+| ![Substation overview](docs/pics/Screenshot%20from%202026-12-12%2019-35-06.png) | ![Overhead view](docs/pics/Screenshot%20from%202026-12-12%2019-34-59.png) |
+| ![RViz with D455 view](docs/pics/Screenshot%20from%202026-12-12%2019-35-48.png) | ![Arm motion](docs/pics/Screenshot%20from%202026-12-12%2019-36-15.png) |
+| ![Robot front view](docs/pics/Screenshot%20from%202026-12-12%2019-36-41.png) | ![Hand node output](docs/pics/Screenshot%20from%202026-12-12%2019-37-39.png) |
+| ![Arm and camera view](docs/pics/Screenshot%20from%202026-12-12%2019-40-58.png) | ![Gripper and camera view](docs/pics/Screenshot%20from%202026-12-12%2019-41-05.png) |
+| ![Hand landmarks and HUD](docs/pics/Screenshot%20from%202026-12-12%2019-42-07.png) | |
+
+The live hand preview and terminal output are visible in the screenshots
+alongside Gazebo and RViz.
