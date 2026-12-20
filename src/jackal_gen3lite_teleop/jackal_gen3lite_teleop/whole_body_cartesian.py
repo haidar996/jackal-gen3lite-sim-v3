@@ -321,7 +321,7 @@ class WholeBodyCartesian(Node):
 
         dt = 1.0 / float(self.get_parameter('rate').value)
         target_in_base = np.linalg.inv(core.base_matrix(self.base)) @ self.target
-        target_x = float(target_in_base[0, 3])
+        target_x = float(target_in_base[0, 3]) - core.ARM_OFFSET_X
         target_y = float(target_in_base[1, 3])
         bearing = math.atan2(target_y, target_x)
         distance = math.hypot(target_x, target_y)
@@ -367,9 +367,12 @@ class WholeBodyCartesian(Node):
         self.previous_camera_time = now
 
         position_error_now, rotation_error_now = core.pose_error(current, self.target)
+        body = core.body_clearance(*self.robot.arm_spheres(self.joints))
         if (tau >= 1.0 and
                 np.linalg.norm(position_error_now) < self.position_tolerance and
-                np.linalg.norm(rotation_error_now) < self.rotation_tolerance):
+                np.linalg.norm(rotation_error_now) < self.rotation_tolerance and
+                distance >= low - self.base_distance_deadband and
+                body >= core.BODY_MARGIN):
             self.stop('reached target')
             return
 
