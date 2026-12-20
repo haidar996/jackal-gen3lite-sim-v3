@@ -32,6 +32,7 @@ setup(
             'target_marker = jackal_gen3lite_teleop.target_marker:main',
             'depth_view = jackal_gen3lite_teleop.depth_view:main',
             'whole_body = jackal_gen3lite_teleop.whole_body_cartesian:main',
+            'scene_scan = jackal_gen3lite_teleop.scene_scan:main',
         ],
     },
 )
