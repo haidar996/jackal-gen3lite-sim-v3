@@ -6,7 +6,7 @@ from scipy.spatial.transform import Rotation
 
 from jackal_gen3lite_teleop import whole_body_core as core
 
-DEFAULT_YAW_COUNT = 12
+DEFAULT_YAW_COUNT = 16
 DEFAULT_START_YAW = 0.0
 DEFAULT_CAMERA_X = 0.35
 DEFAULT_PROFILES = (

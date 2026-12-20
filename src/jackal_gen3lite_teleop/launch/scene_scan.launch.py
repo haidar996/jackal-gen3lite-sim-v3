@@ -21,7 +21,7 @@ def generate_launch_description():
                 'data',
                 'scan',
             ])),
-        DeclareLaunchArgument('yaw_count', default_value='12'),
+        DeclareLaunchArgument('yaw_count', default_value='16'),
         DeclareLaunchArgument('camera_x', default_value='0.35'),
         Node(
             package='jackal_gen3lite_teleop',

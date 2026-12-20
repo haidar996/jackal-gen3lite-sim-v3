@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import math
 import os
 import threading
 import time
@@ -55,6 +56,7 @@ class SceneScan(Node):
         self.declare_parameter('base_yaw_tolerance', 0.015)
         self.declare_parameter('base_settle', 0.4)
         self.declare_parameter('base_timeout', 40.0)
+        self.declare_parameter('base_drift_limit', 0.05)
         self.declare_parameter('arm_duration', 2.5)
         self.declare_parameter('arm_settle', 0.4)
         self.declare_parameter('arm_settle_timeout', 6.0)
@@ -79,6 +81,7 @@ class SceneScan(Node):
         self.base_tolerance = float(self.get_parameter('base_yaw_tolerance').value)
         self.base_settle = float(self.get_parameter('base_settle').value)
         self.base_timeout = float(self.get_parameter('base_timeout').value)
+        self.base_drift_limit = float(self.get_parameter('base_drift_limit').value)
         self.arm_duration = float(self.get_parameter('arm_duration').value)
         self.arm_settle = float(self.get_parameter('arm_settle').value)
         self.arm_settle_timeout = float(self.get_parameter('arm_settle_timeout').value)
@@ -281,6 +284,23 @@ class SceneScan(Node):
                 return False
             time.sleep(0.02)
         return False
+
+    def rotation_path_clear(self, start_yaw, target_yaw, joints):
+        with self.lock:
+            base = self.base
+        if base is None or self.robot is None or joints is None:
+            return False
+        delta = core.wrap(target_yaw - start_yaw)
+        for alpha in np.linspace(0.0, 1.0, 9):
+            yaw = core.wrap(start_yaw + delta * alpha)
+            if self.world.base_clearance((base[0], base[1], yaw))[0] < 0.08:
+                return False
+            check = core.clearances(
+                self.robot, self.world, (base[0], base[1], yaw), joints)
+            if (check['obstacle'] < 0.05 or check['floor'] < 0.03 or
+                    check['body'] < 0.02):
+                return False
+        return True
 
     def arm_path_clear(self, start, target):
         with self.lock:
@@ -558,6 +578,8 @@ class SceneScan(Node):
             views_per_stop = len(solved[0]['views'])
             total = sum(len(stop['views']) for stop in solved)
             index = 0
+            origin = (base[0], base[1])
+            max_drift = 0.0
             self.last_angular = 0.0
             self.last_base_tick = None
             self.base_active = True
@@ -565,10 +587,23 @@ class SceneScan(Node):
                 if self.stop_event.is_set():
                     raise RuntimeError('stopped')
                 with self.lock:
+                    current_base = self.base
+                    current_joints = self.joints
+                if current_base is not None and current_joints is not None:
+                    if not self.rotation_path_clear(
+                            current_base[2], stop['yaw'], current_joints):
+                        raise RuntimeError('base rotation would collide with the scene')
+                with self.lock:
                     self.base_target_yaw = stop['yaw']
                 self.set_status('rotating to stop %d/%d' % (stop_index + 1, len(solved)))
                 if not self.wait_base(stop['yaw'], self.base_timeout):
                     raise RuntimeError('base did not reach scan yaw')
+                with self.lock:
+                    base_now = self.base
+                drift = math.hypot(base_now[0] - origin[0], base_now[1] - origin[1])
+                max_drift = max(max_drift, drift)
+                if drift > self.base_drift_limit:
+                    raise RuntimeError('base drifted %.3f m from scan origin' % drift)
                 for view in stop['views']:
                     if self.stop_event.is_set():
                         raise RuntimeError('stopped')
@@ -581,6 +616,9 @@ class SceneScan(Node):
                     metadata, points, colors = self.capture_view(
                         session, index, stop_index, stop['yaw'], view['name'],
                         view['joints'])
+                    drift = math.hypot(
+                        metadata['base'][0] - origin[0], metadata['base'][1] - origin[1])
+                    max_drift = max(max_drift, drift)
                     records.append(metadata)
                     records_points.append(points)
                     records_colors.append(colors)
@@ -608,6 +646,8 @@ class SceneScan(Node):
                 'camera_x': self.camera_x,
                 'voxel_size': self.voxel_size,
                 'overlap_radius': self.overlap_radius,
+                'max_base_drift': max_drift,
+                'base_drift_limit': self.base_drift_limit,
                 'overlap': {key: report[key] for key in ('yaw', 'vertical') if key in report},
             }
             with open(os.path.join(session, 'manifest.json'), 'w') as handle:
