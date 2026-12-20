@@ -25,53 +25,6 @@ def transform_error(transform):
     return translation, rotation
 
 
-def icp_point_to_point(source, target, initial=None, max_iterations=20,
-                       max_distance=0.3, tolerance=1e-5):
-    transform = np.eye(4) if initial is None else np.array(initial, dtype=float)
-    tree = cKDTree(target)
-    previous = math.inf
-    converged = False
-    iterations = 0
-    inlier_ratio = 0.0
-    rmse = math.inf
-    for iterations in range(1, int(max_iterations) + 1):
-        moved = source @ transform[:3, :3].T + transform[:3, 3]
-        distances, indices = tree.query(
-            moved, k=1, distance_upper_bound=float(max_distance))
-        valid = np.isfinite(distances)
-        if np.count_nonzero(valid) < 10:
-            iterations -= 1
-            break
-        matched_source = moved[valid]
-        matched_target = target[indices[valid]]
-        source_center = matched_source.mean(axis=0)
-        target_center = matched_target.mean(axis=0)
-        covariance = (matched_source - source_center).T @ (
-            matched_target - target_center)
-        left, _, right = np.linalg.svd(covariance)
-        rotation = right.T @ left.T
-        if np.linalg.det(rotation) < 0.0:
-            right[-1, :] *= -1.0
-            rotation = right.T @ left.T
-        translation = target_center - rotation @ source_center
-        delta = np.eye(4)
-        delta[:3, :3] = rotation
-        delta[:3, 3] = translation
-        transform = delta @ transform
-        rmse = float(np.sqrt(np.mean(distances[valid] ** 2)))
-        inlier_ratio = float(np.count_nonzero(valid) / len(moved))
-        if abs(previous - rmse) < tolerance:
-            converged = True
-            break
-        previous = rmse
-    return transform, {
-        'rmse': rmse,
-        'inlier_ratio': inlier_ratio,
-        'iterations': iterations,
-        'converged': converged,
-    }
-
-
 def estimate_normals(points, neighbors=12):
     if len(points) < neighbors + 1:
         return np.tile([0.0, 0.0, 1.0], (len(points), 1))

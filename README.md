@@ -55,6 +55,17 @@ Clearpath stack, but adds the following modifications.
 - Week 4 demo videos and screenshots under `docs/`.
 - A 19-slide teaching deck under `docs/`.
 
+### Week 5 additions
+
+- `scene_scan.py`: stationary RGB-D scan node that rotates the base in place
+  and moves the arm-mounted D455 through a grid of overlapping views.
+- `scan_core.py`: scan grid, optical-frame transform, IK, depth unprojection
+  and overlap helpers.
+- `validate_scan.py`, `register_scan.py`, `fuse_scan.py`: scan validation,
+  pairwise ICP analysis and TSDF fusion/export tools.
+- Week 5 scan outputs, contact sheet, coverage map, demo video under
+  `docs/week5/`.
+
 ---
 
 ## 1. Model modifications
@@ -1225,3 +1236,164 @@ Selected frames from the live run. The full set is in [`docs/pics`](docs/pics).
 
 The live hand preview and terminal output are visible in the screenshots
 alongside Gazebo and RViz.
+
+---
+
+## 20. Week 5 — stationary RGB-D scene scanning
+
+The rover stays at one location while the base rotates in place and the
+arm-mounted D455 moves through overlapping camera poses. The scan uses:
+
+- **16 base yaw stops** every 22.5° over 360°,
+- **3 arm elevations per stop**: low (0.55 m, 25° down), mid (0.80 m, 5° down),
+  high (1.05 m, 15° up),
+- camera target 0.35 m ahead of the base,
+- **48 RGB-D views** in total.
+
+The base is only commanded in yaw (`linear.x = 0`); the arm moves with the
+`arm_0_joint_trajectory_controller` action. Before moving, the node checks the
+rotation footprint and arm clearances against the substation model, and it
+aborts if the base drifts more than 0.05 m from the scan origin.
+
+### 20.1 Files
+
+| File | Purpose |
+|---|---|
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/scan_core.py` | scan grid, D455 optical frame, IK, unprojection, voxel/overlap helpers |
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/scene_scan.py` | ROS 2 scan node: base rotation, arm poses, RGB-D capture, markers |
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/scan_registration.py` | point-to-plane ICP, normals, perturbation and error helpers |
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/scan_fusion.py` | raw cloud builder, coloured PLY writer, TSDF fusion |
+| `src/jackal_gen3lite_teleop/launch/scene_scan.launch.py` | scan launch file |
+| `scripts/validate_scan.py` | contact sheet, coverage map, overlap and depth validation |
+| `scripts/register_scan.py` | pairwise ICP analysis against ground-truth poses |
+| `scripts/fuse_scan.py` | raw + TSDF reconstruction export and comparison |
+
+Node interface:
+
+```text
+/scene_scan/start      std_srvs/srv/Trigger      start scan
+/scene_scan/stop       std_srvs/srv/Trigger      abort scan
+/scene_scan/status     std_msgs/String           progress/result
+/scene_scan/markers    visualization_msgs/MarkerArray   cloud + view arrows
+```
+
+### 20.2 Run the scan
+
+Terminal 1:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch jackal_gen3lite_teleop substation_sim.launch.py rviz:=true
+```
+
+Terminal 2:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch jackal_gen3lite_teleop scene_scan.launch.py
+```
+
+Terminal 3:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 service call /scene_scan/start std_srvs/srv/Trigger "{}"
+```
+
+Stop early:
+
+```bash
+ros2 service call /scene_scan/stop std_srvs/srv/Trigger "{}"
+```
+
+Main parameters:
+
+| Parameter | Default |
+|---|---|
+| `yaw_count` | `16` |
+| `camera_x` | `0.35` |
+| `base_speed` | `0.3 rad/s` |
+| `base_yaw_tolerance` | `0.015 rad` |
+| `arm_duration` | `2.5 s` |
+| `capture_timeout` | `10.0 s` |
+| `pair_tolerance` | `0.5 s` |
+| `base_drift_limit` | `0.05 m` |
+| `voxel_size` | `0.05 m` |
+| `overlap_radius` | `0.12 m` |
+
+### 20.3 Output layout
+
+Each scan creates `data/scan/scan_<timestamp>/`:
+
+```text
+rgb/frame_000_rgb.png ...           48 RGB images
+depth/frame_000_depth.npy ...       48 float32 depth maps (metres)
+poses.json                          per-view base, joints, camera pose, intrinsics
+manifest.json                       scan grid, overlap summary, base drift
+report.json                         node overlap pairs
+cloud.npz                           accumulated coloured point cloud
+validation.json                     independent validation summary
+contact.png                         contact sheet of all views
+coverage.png                        top-view coverage map coloured by height
+registration.json                   pairwise ICP analysis
+cloud_raw.npz / cloud_raw.ply       raw coloured reconstruction
+cloud_tsdf.npz / cloud_tsdf.ply     TSDF surface reconstruction
+fusion.json                         TSDF settings and raw/fused comparison
+```
+
+### 20.4 Validation and reconstruction tools
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+python3 scripts/validate_scan.py
+python3 scripts/register_scan.py
+python3 scripts/fuse_scan.py
+```
+
+Pass a session path to process a specific scan instead of the latest one:
+
+```bash
+python3 scripts/validate_scan.py data/scan/scan_20261221_020704
+```
+
+### 20.5 Results — 48-view scan (`scan_20261221_020704`)
+
+| Metric | Result |
+|---|---|
+| Views | 48 (16 yaw × 3 elevations) |
+| Max base drift | 2.8 mm |
+| 3D overlap, yaw | mean 67.0%, min 55.1% |
+| 3D overlap, vertical | mean 70.6%, min 46.6% |
+| Valid depth pixels | mean 93.6%, min 71.0% |
+| Coverage | 32,346 voxels @ 0.10 m, bounds 11.9 × 7.9 × 4.0 m |
+| TSDF | 53,572 observed voxels → 15,094 surface points |
+| Fused → raw cloud | mean 1.34 cm, median 1.29 cm, p95 2.26 cm |
+| SIFT visual overlap | few matches (mean ~9 yaw, ~7 vertical) due to texture-poor walls |
+| ICP (0.02 m / 1° start) | RMSE 7.88→6.30 cm yaw, 7.84→6.24 cm vertical; rotation error 1°→0.26°/0.40° |
+
+The planar walls/floor make in-plane ICP translation weakly constrained, so
+ground-truth camera poses are used for reconstruction; ICP is kept as a
+relative alignment/residual check.
+
+## 21. Week 5 demo videos and images
+
+**Week 5 — scan demo** (90 s clip):
+
+[![Week 5 scan preview](docs/week5/scan_preview.gif)](docs/week5/scan_demo.mp4)
+
+The full recording is [docs/week5/scan.mp4](docs/week5/scan.mp4) (10:09,
+1216×720). The original GNOME capture is `docs/week5/scan.webm` (10666 frames
+over 609.53 s); the MP4s were re-timed at 17.5 fps because the WebM timestamps
+report 1000 fps.
+
+Contact sheet and coverage map of the 48-view scan:
+
+| | |
+|---|---|
+| [![Contact sheet](docs/week5/contact.png)](docs/week5/contact.png) | [![Coverage map](docs/week5/coverage.png)](docs/week5/coverage.png) |

@@ -10,7 +10,7 @@ import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
-from geometry_msgs.msg import Point, Pose, TwistStamped
+from geometry_msgs.msg import Point, TwistStamped
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -59,10 +59,10 @@ class SceneScan(Node):
         self.declare_parameter('base_drift_limit', 0.05)
         self.declare_parameter('arm_duration', 2.5)
         self.declare_parameter('arm_settle', 0.4)
-        self.declare_parameter('arm_settle_timeout', 6.0)
+        self.declare_parameter('arm_settle_timeout', 15.0)
         self.declare_parameter('arm_joint_tolerance', 0.03)
-        self.declare_parameter('capture_timeout', 2.0)
-        self.declare_parameter('pair_tolerance', 0.25)
+        self.declare_parameter('capture_timeout', 10.0)
+        self.declare_parameter('pair_tolerance', 0.5)
         self.declare_parameter('input_timeout', 10.0)
         self.declare_parameter('min_depth', 0.3)
         self.declare_parameter('max_depth', 8.0)
