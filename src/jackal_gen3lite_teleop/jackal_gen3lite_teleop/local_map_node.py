@@ -10,7 +10,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import CameraInfo, Image, JointState
+from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2, PointField
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker, MarkerArray
@@ -94,6 +94,7 @@ class LocalMapNode(Node):
 
         self.occupancy_publisher = self.create_publisher(OccupancyGrid, '~/occupancy', 10)
         self.marker_publisher = self.create_publisher(MarkerArray, '~/markers', 10)
+        self.cloud_publisher = self.create_publisher(PointCloud2, '~/cloud', 10)
         self.status_publisher = self.create_publisher(String, '~/status', 10)
         self.create_service(Trigger, '~/save', self.on_save)
 
@@ -203,16 +204,37 @@ class LocalMapNode(Node):
         self.integrate_count += 1
         self.frames = points
 
-    def build_markers(self):
-        stamp = self.get_clock().now().to_msg()
+    def occupied_points(self):
+        indices = np.argwhere(self.map.occupied)
+        if not len(indices):
+            return np.zeros((0, 3), dtype=np.float32)
+        return (self.map.origin + (indices + 0.5) * self.map.resolution).astype(np.float32)
+
+    def build_cloud(self, points, stamp):
+        message = PointCloud2()
+        message.header.frame_id = 'odom'
+        message.header.stamp = stamp
+        message.height = 1
+        message.width = int(len(points))
+        message.fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+        ]
+        message.is_bigendian = False
+        message.point_step = 12
+        message.row_step = 12 * message.width
+        message.data = np.ascontiguousarray(points, dtype=np.float32).tobytes()
+        message.is_dense = True
+        return message
+
+    def build_markers(self, points, stamp):
         markers = MarkerArray()
         clear = Marker()
         clear.action = Marker.DELETEALL
         markers.markers.append(clear)
-        indices = np.argwhere(self.map.occupied)
-        if not len(indices):
+        if not len(points):
             return markers
-        points = self.map.origin + (indices + 0.5) * self.map.resolution
         for index, (low, high, color) in enumerate(BANDS):
             keep = (points[:, 2] >= low) & (points[:, 2] < high)
             if not np.any(keep):
@@ -253,7 +275,9 @@ class LocalMapNode(Node):
         message.info.origin.orientation.w = 1.0
         message.data = [int(value) for value in grid['data'].ravel()]
         self.occupancy_publisher.publish(message)
-        self.marker_publisher.publish(self.build_markers())
+        points = self.occupied_points()
+        self.marker_publisher.publish(self.build_markers(points, stamp))
+        self.cloud_publisher.publish(self.build_cloud(points, stamp))
         if now - self.last_status_time >= 1.0:
             self.last_status_time = now
             text = 'voxels %d  frames %d  integrate %.3f s  last points %d' % (

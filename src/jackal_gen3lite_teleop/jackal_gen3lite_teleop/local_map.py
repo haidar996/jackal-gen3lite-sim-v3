@@ -289,3 +289,46 @@ class LocalMap:
             grid.occupied = grid.counts > 0
             grid.dirty = True
         return grid
+
+
+class MapSnapshot:
+    def __init__(self, resolution=0.07):
+        self.resolution = float(resolution)
+        self.points = np.zeros((0, 3))
+        self.count = 0
+        self.tree3d = None
+        self.tree2d = None
+
+    def update(self, points):
+        data = np.asarray(points, dtype=float).reshape(-1, 3)
+        self.points = data.copy()
+        self.count = len(data)
+        if not self.count:
+            self.tree3d = None
+            self.tree2d = None
+            return
+        self.tree3d = cKDTree(data)
+        self.tree2d = cKDTree(np.unique(data[:, :2], axis=0))
+
+    def sphere_clearance(self, centers, radii):
+        centers = np.asarray(centers, dtype=float).reshape(-1, 3)
+        radii = np.asarray(radii, dtype=float).reshape(-1)
+        if not len(centers) or self.tree3d is None:
+            return math.inf, 'local_map'
+        distances, _ = self.tree3d.query(centers)
+        values = distances - 0.5 * self.resolution - radii
+        return float(np.min(values)), 'local_map'
+
+    def base_clearance(self, base):
+        if self.tree2d is None:
+            return math.inf, 'local_map'
+        matrix = core.base_matrix(base)
+        outline = core.footprint_outline()
+        world = outline @ matrix[:2, :2].T + matrix[:2, 3]
+        distances, _ = self.tree2d.query(world)
+        if float(np.min(distances)) < 0.5 * self.resolution:
+            return -float(core.BASE_HALF_Y), 'local_map'
+        center_distance = float(self.tree2d.query(matrix[:2, 3])[0])
+        if center_distance < 0.5 * self.resolution:
+            return -float(core.BASE_HALF_Y), 'local_map'
+        return float(np.min(distances) - 0.5 * self.resolution), 'local_map'

@@ -15,12 +15,13 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import JointState, PointCloud2
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 from jackal_gen3lite_teleop import whole_body_core as core
+from jackal_gen3lite_teleop.local_map import MapSnapshot
 from jackal_gen3lite_teleop.hand_backend import MediaPipeBackend
 from jackal_gen3lite_teleop.hand_overlay import COLORS, draw_hand, draw_message
 from jackal_gen3lite_teleop.hand_pattern_overlay import draw_pattern_hud
@@ -71,6 +72,10 @@ class HandTeleopPatterns(Node):
         self.declare_parameter('base_angular_deadband', 0.03)
         self.declare_parameter('arm_linear_deadband', 0.005)
         self.declare_parameter('arm_angular_deadband', 0.02)
+        self.declare_parameter('use_local_map', True)
+        self.declare_parameter('map_cloud_topic', '/local_map/cloud')
+        self.declare_parameter('map_resolution', 0.07)
+        self.declare_parameter('map_timeout', 2.5)
 
         self.declare_parameter('camera', 0)
         self.declare_parameter('width', 640)
@@ -105,6 +110,9 @@ class HandTeleopPatterns(Node):
         self.base_angular_deadband = float(self.get_parameter('base_angular_deadband').value)
         self.arm_linear_deadband = float(self.get_parameter('arm_linear_deadband').value)
         self.arm_angular_deadband = float(self.get_parameter('arm_angular_deadband').value)
+        self.use_local_map = bool(self.get_parameter('use_local_map').value)
+        self.map_resolution = float(self.get_parameter('map_resolution').value)
+        self.map_timeout = float(self.get_parameter('map_timeout').value)
         self.base_frame = self.get_parameter('base_frame').value
         self.arm_frame = self.get_parameter('arm_frame').value
         self.gripper_effort = float(self.get_parameter('gripper_effort').value)
@@ -137,6 +145,8 @@ class HandTeleopPatterns(Node):
             Odometry, self.get_parameter('odom_topic').value, self.on_odom, 10)
         self.create_subscription(
             JointState, self.get_parameter('joint_states_topic').value, self.on_joints, 10)
+        self.create_subscription(
+            PointCloud2, self.get_parameter('map_cloud_topic').value, self.on_map_cloud, 10)
 
         self.arm_client = ActionClient(
             self, FollowJointTrajectory, self.get_parameter('arm_traj_action').value)
@@ -164,6 +174,10 @@ class HandTeleopPatterns(Node):
         self.twist_mode_time = 0.0
 
         self.safety = None
+        self.static_world = core.World()
+        self.live_map = MapSnapshot(self.map_resolution)
+        self.live_map_time = 0.0
+        self.live_map_points = 0
         self.base = None
         self.joints = None
         self.base_time = 0.0
@@ -187,6 +201,7 @@ class HandTeleopPatterns(Node):
             robot = core.Robot(msg.data)
             self.safety = HandSafety(
                 robot,
+                world=self.static_world,
                 base_obstacle_margin=self.base_obstacle_margin,
                 arm_obstacle_margin=self.arm_obstacle_margin,
                 arm_floor_margin=self.arm_floor_margin,
@@ -214,6 +229,30 @@ class HandTeleopPatterns(Node):
                 return
         self.joints = np.array(positions, dtype=float)
         self.joints_time = time.monotonic()
+
+    def on_map_cloud(self, msg):
+        count = int(msg.width) * int(msg.height)
+        if count == 0 or msg.point_step < 12:
+            return
+        offsets = {field.name: field.offset for field in msg.fields}
+        if not all(name in offsets for name in ('x', 'y', 'z')):
+            return
+        raw = np.frombuffer(msg.data, dtype=np.uint8)
+        if msg.height > 1:
+            rows = raw[:msg.height * msg.row_step].reshape(msg.height, msg.row_step)
+            raw = rows[:, :msg.width * msg.point_step]
+        else:
+            raw = raw[:msg.width * msg.point_step]
+        records = raw.reshape(count, msg.point_step)
+        points = np.empty((count, 3), dtype=float)
+        for index, name in enumerate(('x', 'y', 'z')):
+            start = offsets[name]
+            points[:, index] = np.frombuffer(
+                np.ascontiguousarray(records[:, start:start + 4]).tobytes(),
+                dtype=np.float32)
+        self.live_map.update(points)
+        self.live_map_points = count
+        self.live_map_time = time.monotonic()
 
     def set_servo_paused(self, paused):
         if not self.pause_client.service_is_ready():
@@ -404,6 +443,11 @@ class HandTeleopPatterns(Node):
                 now - self.base_time > self.safety_timeout or
                 now - self.joints_time > self.safety_timeout):
             return None
+        if (self.use_local_map and self.live_map_points and
+                now - self.live_map_time <= self.map_timeout):
+            self.safety.world = self.live_map
+        else:
+            self.safety.world = self.static_world
         return self.safety.evaluate(
             self.base, self.joints,
             base_linear, base_angular, linear, angular)
