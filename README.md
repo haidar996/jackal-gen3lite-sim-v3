@@ -66,6 +66,18 @@ Clearpath stack, but adds the following modifications.
 - Week 5 scan outputs, contact sheet, coverage map, demo video under
   `docs/week5/`.
 
+### Week 6 additions
+
+- `local_map.py`: online rolling 3D local map in `odom` with occupancy,
+  KDTree clearance queries, 2D occupancy grid extraction and `MapSnapshot`.
+- `local_map_node.py` / `local_map.launch.py`: live map node publishing
+  occupancy grid, 3D voxel markers, occupied cloud and status; save service.
+- Live map clearance integrated into both hand pattern safety
+  (`hand_teleop_patterns.py`) and the whole-body controller
+  (`whole_body_cartesian.py`).
+- `scripts/validate_local_map.py`: map-vs-static-geometry validation and
+  plotting; outputs under `docs/week6/`.
+
 ---
 
 ## 1. Model modifications
@@ -1397,3 +1409,163 @@ Contact sheet and coverage map of the 48-view scan:
 | | |
 |---|---|
 | [![Contact sheet](docs/week5/contact.png)](docs/week5/contact.png) | [![Coverage map](docs/week5/coverage.png)](docs/week5/coverage.png) |
+
+---
+
+## 22. Week 6 — 3D scene stitching and mapping for obstacle detection and collision avoidance
+
+The final task adds an **online local 3D map** built from the live D455 depth
+stream. It registers the depth points in `odom` using the robot pose and arm
+kinematics, fuses them into a rolling voxel map, and provides fast clearance
+queries used by both teleoperation controllers instead of relying only on the
+hard-coded substation geometry.
+
+### 22.1 Map design
+
+- Rolling grid centred on the robot: **12 × 8 m** horizontal, `z = 0.05..2.5 m`,
+  resolution **0.07 m** (171 × 114 × 35 voxels).
+- Online integration at **5 Hz** (pixel stride 2) with RGB colour accumulation.
+- Floor points below `0.05 m` are ignored so the ground does not block the base;
+  the robot base box and current arm spheres are filtered out to remove self
+  points.
+- Occupied voxels are stored with per-voxel hit counts and colours.
+- `MapSnapshot` builds a 3D KDTree (and 2D xy KDTree) of occupied voxels for
+  fast clearance queries:
+  - `sphere_clearance(centers, radii)` — arm/gripper clearance,
+  - `base_clearance(base)` — base footprint outline clearance against the map.
+- `occupancy_grid2d()` returns origin, resolution, size and a 0/100 occupancy
+  array. A full EDT `update_clearance()` is also available offline.
+
+### 22.2 Files
+
+| File | Purpose |
+|---|---|
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/local_map.py` | `LocalMap` online grid, `MapSnapshot`, PLY-agnostic cloud parsing, clearance API |
+| `src/jackal_gen3lite_teleop/jackal_gen3lite_teleop/local_map_node.py` | live map ROS node, occupancy grid, markers, cloud, save service |
+| `src/jackal_gen3lite_teleop/launch/local_map.launch.py` | launch file |
+| `scripts/validate_local_map.py` | validate map against `substation_spec` boxes, clearance errors, latency, plots |
+| `hand_teleop_patterns.py` | consumes `/local_map/cloud` for pattern-mode safety |
+| `whole_body_cartesian.py` | live map prediction/clearance guard for whole-body control |
+
+Node interface:
+
+```text
+/local_map/occupancy    nav_msgs/OccupancyGrid     2D grid (odom)
+/local_map/markers      visualization_msgs/MarkerArray  3D voxels by height
+/local_map/cloud        sensor_msgs/PointCloud2    occupied voxel centres (odom)
+/local_map/status       std_msgs/String            voxels, frames, integrate time
+/local_map/save         std_srvs/srv/Trigger       save NPZ map
+```
+
+Default save path: `~/jackal_gen3lite_sim_v3/data/local_map.npz`.
+
+### 22.3 Run
+
+Terminal 1 — simulation:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch jackal_gen3lite_teleop substation_sim.launch.py rviz:=true
+```
+
+Terminal 2 — live local map:
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch jackal_gen3lite_teleop local_map.launch.py
+```
+
+Save the current map:
+
+```bash
+ros2 service call /local_map/save std_srvs/srv/Trigger "{}"
+```
+
+Hand pattern teleop with live map safety (`use_local_map` default `true`):
+
+```bash
+cd ~/jackal_gen3lite_sim_v3
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch jackal_gen3lite_teleop servo.launch.py
+QT_QPA_PLATFORM=xcb ./scripts/hand_teleop_patterns.sh
+```
+
+Whole-body control with live map safety:
+
+```bash
+ros2 launch jackal_gen3lite_teleop servo.launch.py
+ros2 launch jackal_gen3lite_teleop whole_body.launch.py
+```
+
+Both controllers subscribe to `/local_map/cloud`. If the map is missing or
+stale, they fall back to the static `core.World` (`substation_spec.py`) so the
+robot still has collision protection.
+
+### 22.4 Collision avoidance behavior
+
+- **Hand pattern teleop** (`hand_safety.py`): base linear/angular and arm twist
+  commands are evaluated over a 0.20 s horizon against the live map; any axis
+  that would reduce clearance below margin is zeroed and the HUD shows
+  `BLOCKED: ...`. Margins: base obstacle `0.10 m`, arm obstacle `0.08 m`,
+  floor `0.05 m`, arm-body `0.05 m`.
+- **Whole-body controller** (`whole_body_cartesian.py`): predicts the next
+  0.20 s of base + joint motion and checks map clearances before publishing;
+  if clearance would drop below `0.10 m` (obstacle), `0.03 m` (floor) or
+  `0.02 m` (arm-body), the command is zeroed and status reports
+  `blocked: ...`. Moving away from an existing close obstacle is still allowed.
+
+Parameters added:
+
+| Node | Parameter | Default |
+|---|---|---|
+| both | `use_local_map` | `true` |
+| both | `map_cloud_topic` | `/local_map/cloud` |
+| both | `map_resolution` | `0.07` |
+| hand / whole-body | `map_timeout` | `2.5 s` / `3.0 s` |
+| whole-body | `obstacle_margin` | `0.10 m` |
+| whole-body | `lookahead` | `0.20 s` |
+| local_map | `resolution`, `size_x`, `size_y` | `0.07`, `12.0`, `8.0` |
+| local_map | `map_rate`, `publish_rate` | `5.0 Hz`, `1.0 Hz` |
+| local_map | `pixel_stride` | `2` |
+
+### 22.5 Validation
+
+Validate a saved map:
+
+```bash
+python3 scripts/validate_local_map.py data/local_map.npz
+```
+
+Or build and validate a map directly from a scan session:
+
+```bash
+python3 scripts/validate_local_map.py \
+  --session data/scan/scan_20261221_020704 \
+  --save-map data/local_map_full.npz
+```
+
+Results for the full 48-view-map (0.07 m resolution):
+
+| Metric | Result |
+|---|---|
+| Occupied voxels | 30,708 |
+| 2D occupancy cells | 1,250 |
+| Integration time | mean **0.130 s/frame**, max 0.248 s |
+| Query latency | base **0.98 ms**, arm 5-sphere **1.68 ms** |
+| Map precision vs static geometry | **100%** within 0.20 m, abs error mean **3.2 cm** |
+| Static surface coverage (tol 0.20 m) | **64.2%** (median surface error **5.1 cm**; hidden/unseen faces account for the rest) |
+| Base clearance error vs static | mean **6.9 cm**, p95 **11.0 cm** (154 samples) |
+| Arm clearance error vs static | mean **6.4 cm**, p95 **10.5 cm** (12 samples) |
+
+`local_map_grid.png` shows the map's 2D occupied cells (orange) aligning with the
+static substation box footprints (blue); `local_map_3d.png` shows the fused 3D
+voxels.
+
+| | |
+|---|---|
+| [![Local map 2D grid](docs/week6/local_map_grid.png)](docs/week6/local_map_grid.png) | [![Local map 3D voxels](docs/week6/local_map_3d.png)](docs/week6/local_map_3d.png) |
