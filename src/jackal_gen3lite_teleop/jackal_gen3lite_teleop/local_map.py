@@ -332,3 +332,26 @@ class MapSnapshot:
         if center_distance < 0.5 * self.resolution:
             return -float(core.BASE_HALF_Y), 'local_map'
         return float(np.min(distances) - 0.5 * self.resolution), 'local_map'
+
+
+def points_from_cloud(msg):
+    count = int(msg.width) * int(msg.height)
+    if count == 0 or msg.point_step < 12:
+        return None
+    offsets = {field.name: field.offset for field in msg.fields}
+    if not all(name in offsets for name in ('x', 'y', 'z')):
+        return None
+    raw = np.frombuffer(msg.data, dtype=np.uint8)
+    if msg.height > 1:
+        rows = raw[:msg.height * msg.row_step].reshape(msg.height, msg.row_step)
+        raw = rows[:, :msg.width * msg.point_step]
+    else:
+        raw = raw[:msg.width * msg.point_step]
+    records = raw.reshape(count, msg.point_step)
+    points = np.empty((count, 3), dtype=float)
+    for index, name in enumerate(('x', 'y', 'z')):
+        start = offsets[name]
+        points[:, index] = np.frombuffer(
+            np.ascontiguousarray(records[:, start:start + 4]).tobytes(),
+            dtype=np.float32)
+    return points

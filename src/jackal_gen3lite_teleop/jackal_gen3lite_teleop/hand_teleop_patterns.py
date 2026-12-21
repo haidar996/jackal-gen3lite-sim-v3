@@ -21,7 +21,7 @@ from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 from jackal_gen3lite_teleop import whole_body_core as core
-from jackal_gen3lite_teleop.local_map import MapSnapshot
+from jackal_gen3lite_teleop.local_map import MapSnapshot, points_from_cloud
 from jackal_gen3lite_teleop.hand_backend import MediaPipeBackend
 from jackal_gen3lite_teleop.hand_overlay import COLORS, draw_hand, draw_message
 from jackal_gen3lite_teleop.hand_pattern_overlay import draw_pattern_hud
@@ -231,27 +231,11 @@ class HandTeleopPatterns(Node):
         self.joints_time = time.monotonic()
 
     def on_map_cloud(self, msg):
-        count = int(msg.width) * int(msg.height)
-        if count == 0 or msg.point_step < 12:
+        points = points_from_cloud(msg)
+        if points is None:
             return
-        offsets = {field.name: field.offset for field in msg.fields}
-        if not all(name in offsets for name in ('x', 'y', 'z')):
-            return
-        raw = np.frombuffer(msg.data, dtype=np.uint8)
-        if msg.height > 1:
-            rows = raw[:msg.height * msg.row_step].reshape(msg.height, msg.row_step)
-            raw = rows[:, :msg.width * msg.point_step]
-        else:
-            raw = raw[:msg.width * msg.point_step]
-        records = raw.reshape(count, msg.point_step)
-        points = np.empty((count, 3), dtype=float)
-        for index, name in enumerate(('x', 'y', 'z')):
-            start = offsets[name]
-            points[:, index] = np.frombuffer(
-                np.ascontiguousarray(records[:, start:start + 4]).tobytes(),
-                dtype=np.float32)
         self.live_map.update(points)
-        self.live_map_points = count
+        self.live_map_points = len(points)
         self.live_map_time = time.monotonic()
 
     def set_servo_paused(self, paused):

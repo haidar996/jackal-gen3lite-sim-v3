@@ -13,11 +13,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from scipy.spatial.transform import Rotation
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import JointState, PointCloud2
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
 from jackal_gen3lite_teleop import whole_body_core as core
+from jackal_gen3lite_teleop.local_map import MapSnapshot, points_from_cloud
 
 ARM_JOINTS = ['arm_0_joint_%d' % i for i in range(1, 7)]
 CAMERA_LINK = 'camera_0_link'
@@ -85,6 +86,12 @@ class WholeBodyCartesian(Node):
         self.declare_parameter('max_base_accel', 1.5)
         self.declare_parameter('max_base_angular_accel', 3.0)
         self.declare_parameter('max_joint_accel', 3.0)
+        self.declare_parameter('use_local_map', True)
+        self.declare_parameter('map_cloud_topic', '/local_map/cloud')
+        self.declare_parameter('map_resolution', 0.07)
+        self.declare_parameter('map_timeout', 3.0)
+        self.declare_parameter('obstacle_margin', 0.10)
+        self.declare_parameter('lookahead', 0.20)
 
         ns = self.get_parameter('namespace').value.strip('/')
         self.ns = '/' + ns
@@ -113,6 +120,11 @@ class WholeBodyCartesian(Node):
         self.max_base_accel = float(self.get_parameter('max_base_accel').value)
         self.max_base_angular_accel = float(self.get_parameter('max_base_angular_accel').value)
         self.max_joint_accel = float(self.get_parameter('max_joint_accel').value)
+        self.use_local_map = bool(self.get_parameter('use_local_map').value)
+        self.map_resolution = float(self.get_parameter('map_resolution').value)
+        self.map_timeout = float(self.get_parameter('map_timeout').value)
+        self.obstacle_margin = float(self.get_parameter('obstacle_margin').value)
+        self.lookahead = float(self.get_parameter('lookahead').value)
 
         self.robot = None
         self.base = None
@@ -134,6 +146,10 @@ class WholeBodyCartesian(Node):
         self.previous_camera_time = 0.0
         self.last_status = ''
         self.last_status_time = 0.0
+        self.static_world = core.World()
+        self.live_map = MapSnapshot(self.map_resolution)
+        self.live_map_time = 0.0
+        self.live_map_points = 0
 
         self.base_publisher = self.create_publisher(TwistStamped, self.ns + '/cmd_vel', 10)
         self.arm_publisher = self.create_publisher(JointJog, self.ns + '/servo_node/delta_joint_cmds', 10)
@@ -145,6 +161,7 @@ class WholeBodyCartesian(Node):
         self.create_subscription(Odometry, self.ns + '/' + self.get_parameter('odom_topic').value, self.on_odom, 10)
         self.create_subscription(JointState, self.ns + '/platform/joint_states', self.on_joints, 10)
         self.create_subscription(ServoStatus, self.ns + '/servo_node/status', self.on_servo_status, 10)
+        self.create_subscription(PointCloud2, self.get_parameter('map_cloud_topic').value, self.on_map_cloud, 10)
 
         self.switch_client = self.create_client(ServoCommandType, self.ns + '/servo_node/switch_command_type')
         self.create_service(SetBool, '~/enable', self.on_enable)
@@ -187,6 +204,20 @@ class WholeBodyCartesian(Node):
 
     def on_servo_status(self, msg):
         self.servo_message = msg.message
+
+    def on_map_cloud(self, msg):
+        points = points_from_cloud(msg)
+        if points is None:
+            return
+        self.live_map.update(points)
+        self.live_map_points = len(points)
+        self.live_map_time = time.monotonic()
+
+    def active_world(self, now):
+        if (self.use_local_map and self.live_map_points and
+                now - self.live_map_time <= self.map_timeout):
+            return self.live_map
+        return self.static_world
 
     def on_enable(self, request, response):
         self.enabled = bool(request.data)
@@ -362,6 +393,26 @@ class WholeBodyCartesian(Node):
             elif joint_velocity[index] < 0.0 and self.joints[index] < self.robot.lower[index] + 0.05:
                 joint_velocity[index] = 0.0
         velocity = np.concatenate([base_velocity, joint_velocity])
+        world = self.active_world(now)
+        current_check = core.clearances(self.robot, world, self.base, self.joints)
+        predicted_base, predicted_q = core.integrate(
+            self.base, self.joints, velocity, self.lookahead)
+        predicted_check = core.clearances(
+            self.robot, world, predicted_base, predicted_q)
+        blocked = None
+        if (predicted_check['obstacle'] < self.obstacle_margin and
+                predicted_check['obstacle'] < current_check['obstacle'] - 0.002):
+            blocked = 'close to %s (%.3f m)' % (
+                predicted_check['name'], predicted_check['obstacle'])
+        elif (predicted_check['floor'] < core.FLOOR_MARGIN and
+                predicted_check['floor'] < current_check['floor'] - 0.002):
+            blocked = 'close to floor (%.3f m)' % predicted_check['floor']
+        elif (predicted_check['body'] < core.BODY_MARGIN and
+                predicted_check['body'] < current_check['body'] - 0.002):
+            blocked = 'arm close to body (%.3f m)' % predicted_check['body']
+        if blocked is not None:
+            self.stop('blocked: %s' % blocked)
+            return
 
         self.previous_camera = current.copy()
         self.previous_camera_time = now
