@@ -33,6 +33,7 @@ setup(
             'depth_view = jackal_gen3lite_teleop.depth_view:main',
             'whole_body = jackal_gen3lite_teleop.whole_body_cartesian:main',
             'scene_scan = jackal_gen3lite_teleop.scene_scan:main',
+            'local_map = jackal_gen3lite_teleop.local_map_node:main',
         ],
     },
 )

@@ -231,6 +231,7 @@ class LocalMap:
         return float(np.min(values)), 'local_map'
 
     def occupancy_grid2d(self):
+        self.ensure_index()
         data = np.where(self.occupied2d.T, 100, 0).astype(np.int8)
         return {
             'resolution': self.resolution,
