@@ -3,21 +3,30 @@ import threading
 import time
 
 import cv2
+import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory, GripperCommand
 from geometry_msgs.msg import TwistStamped
 from moveit_msgs.srv import ServoCommandType
+from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
+from scipy.spatial.transform import Rotation
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectoryPoint
 
+from jackal_gen3lite_teleop import whole_body_core as core
 from jackal_gen3lite_teleop.hand_backend import MediaPipeBackend
 from jackal_gen3lite_teleop.hand_overlay import COLORS, draw_hand, draw_message
 from jackal_gen3lite_teleop.hand_pattern_overlay import draw_pattern_hud
 from jackal_gen3lite_teleop.hand_patterns import PatternClassifier
+from jackal_gen3lite_teleop.hand_safety import HandSafety
+from jackal_gen3lite_teleop.hand_smoothing import MotionSmoother
 from jackal_gen3lite_teleop.hand_teleop import ARM_JOINTS, READY_POSE, open_camera
 
 
@@ -43,6 +52,25 @@ class HandTeleopPatterns(Node):
         self.declare_parameter('rate', 25.0)
         self.declare_parameter('command_timeout', 0.25)
         self.declare_parameter('ready_on_start', True)
+        self.declare_parameter('robot_description_topic', '/j100_0001/robot_description')
+        self.declare_parameter('odom_topic', '/j100_0001/ground_truth/odom')
+        self.declare_parameter('joint_states_topic', '/j100_0001/platform/joint_states')
+        self.declare_parameter('safety_enabled', True)
+        self.declare_parameter('safety_timeout', 0.5)
+        self.declare_parameter('base_obstacle_margin', 0.10)
+        self.declare_parameter('arm_obstacle_margin', 0.08)
+        self.declare_parameter('arm_floor_margin', 0.05)
+        self.declare_parameter('arm_body_margin', 0.05)
+        self.declare_parameter('collision_horizon', 0.20)
+        self.declare_parameter('smoothing_tau', 0.15)
+        self.declare_parameter('base_linear_accel', 0.8)
+        self.declare_parameter('base_angular_accel', 2.0)
+        self.declare_parameter('arm_linear_accel', 0.4)
+        self.declare_parameter('arm_angular_accel', 1.0)
+        self.declare_parameter('base_linear_deadband', 0.02)
+        self.declare_parameter('base_angular_deadband', 0.03)
+        self.declare_parameter('arm_linear_deadband', 0.005)
+        self.declare_parameter('arm_angular_deadband', 0.02)
 
         self.declare_parameter('camera', 0)
         self.declare_parameter('width', 640)
@@ -61,6 +89,22 @@ class HandTeleopPatterns(Node):
         self.arm_angular_speed = float(self.get_parameter('arm_angular_speed').value)
         self.command_timeout = float(self.get_parameter('command_timeout').value)
         self.rate = float(self.get_parameter('rate').value)
+        self.safety_enabled = bool(self.get_parameter('safety_enabled').value)
+        self.safety_timeout = float(self.get_parameter('safety_timeout').value)
+        self.base_obstacle_margin = float(self.get_parameter('base_obstacle_margin').value)
+        self.arm_obstacle_margin = float(self.get_parameter('arm_obstacle_margin').value)
+        self.arm_floor_margin = float(self.get_parameter('arm_floor_margin').value)
+        self.arm_body_margin = float(self.get_parameter('arm_body_margin').value)
+        self.collision_horizon = float(self.get_parameter('collision_horizon').value)
+        self.smoothing_tau = float(self.get_parameter('smoothing_tau').value)
+        self.base_linear_accel = float(self.get_parameter('base_linear_accel').value)
+        self.base_angular_accel = float(self.get_parameter('base_angular_accel').value)
+        self.arm_linear_accel = float(self.get_parameter('arm_linear_accel').value)
+        self.arm_angular_accel = float(self.get_parameter('arm_angular_accel').value)
+        self.base_linear_deadband = float(self.get_parameter('base_linear_deadband').value)
+        self.base_angular_deadband = float(self.get_parameter('base_angular_deadband').value)
+        self.arm_linear_deadband = float(self.get_parameter('arm_linear_deadband').value)
+        self.arm_angular_deadband = float(self.get_parameter('arm_angular_deadband').value)
         self.base_frame = self.get_parameter('base_frame').value
         self.arm_frame = self.get_parameter('arm_frame').value
         self.gripper_effort = float(self.get_parameter('gripper_effort').value)
@@ -84,6 +128,15 @@ class HandTeleopPatterns(Node):
             TwistStamped, self.get_parameter('base_topic').value, 10)
         self.arm_publisher = self.create_publisher(
             TwistStamped, self.get_parameter('servo_twist_topic').value, 10)
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(
+            String, self.get_parameter('robot_description_topic').value,
+            self.on_description, latched)
+        self.create_subscription(
+            Odometry, self.get_parameter('odom_topic').value, self.on_odom, 10)
+        self.create_subscription(
+            JointState, self.get_parameter('joint_states_topic').value, self.on_joints, 10)
 
         self.arm_client = ActionClient(
             self, FollowJointTrajectory, self.get_parameter('arm_traj_action').value)
@@ -110,7 +163,57 @@ class HandTeleopPatterns(Node):
         self.twist_mode_future = None
         self.twist_mode_time = 0.0
 
+        self.safety = None
+        self.base = None
+        self.joints = None
+        self.base_time = 0.0
+        self.joints_time = 0.0
+        self.smoother = MotionSmoother(
+            self.smoothing_tau,
+            self.base_linear_accel,
+            self.base_angular_accel,
+            self.arm_linear_accel,
+            self.arm_angular_accel,
+            self.base_linear_deadband,
+            self.base_angular_deadband,
+            self.arm_linear_deadband,
+            self.arm_angular_deadband,
+        )
+
         self.capture_thread = None
+
+    def on_description(self, msg):
+        try:
+            robot = core.Robot(msg.data)
+            self.safety = HandSafety(
+                robot,
+                base_obstacle_margin=self.base_obstacle_margin,
+                arm_obstacle_margin=self.arm_obstacle_margin,
+                arm_floor_margin=self.arm_floor_margin,
+                arm_body_margin=self.arm_body_margin,
+                horizon=self.collision_horizon)
+        except Exception as error:
+            self.safety = None
+            self.get_logger().error('failed to parse robot description: %s' % error)
+
+    def on_odom(self, msg):
+        quaternion = msg.pose.pose.orientation
+        rotation = Rotation.from_quat(
+            [quaternion.x, quaternion.y, quaternion.z, quaternion.w])
+        yaw = rotation.as_euler('xyz')[2]
+        position = msg.pose.pose.position
+        self.base = (position.x, position.y, yaw)
+        self.base_time = time.monotonic()
+
+    def on_joints(self, msg):
+        positions = []
+        for name in ARM_JOINTS:
+            try:
+                positions.append(msg.position[msg.name.index(name)])
+            except ValueError:
+                return
+        self.joints = np.array(positions, dtype=float)
+        self.joints_time = time.monotonic()
 
     def set_servo_paused(self, paused):
         if not self.pause_client.service_is_ready():
@@ -259,8 +362,8 @@ class HandTeleopPatterns(Node):
         msg = TwistStamped()
         msg.header.stamp = stamp
         msg.header.frame_id = self.base_frame
-        msg.twist.linear.x = linear * self.linear_speed
-        msg.twist.angular.z = angular * self.angular_speed
+        msg.twist.linear.x = linear
+        msg.twist.angular.z = angular
         self.base_publisher.publish(msg)
 
     def arm_twist(self, command):
@@ -278,8 +381,7 @@ class HandTeleopPatterns(Node):
         ]
         return linear, angular
 
-    def publish_arm(self, stamp, command):
-        linear, angular = self.arm_twist(command)
+    def publish_arm(self, stamp, linear, angular):
         active = any(linear) or any(angular)
 
         if not active and not self.arm_was_active:
@@ -297,6 +399,15 @@ class HandTeleopPatterns(Node):
         msg.twist.angular.z = angular[2]
         self.arm_publisher.publish(msg)
 
+    def check_safety(self, now, base_linear, base_angular, linear, angular):
+        if (self.safety is None or self.base is None or self.joints is None or
+                now - self.base_time > self.safety_timeout or
+                now - self.joints_time > self.safety_timeout):
+            return None
+        return self.safety.evaluate(
+            self.base, self.joints,
+            base_linear, base_angular, linear, angular)
+
     def publish_once(self):
         self.update_twist_mode()
 
@@ -313,17 +424,48 @@ class HandTeleopPatterns(Node):
         stamp = self.get_clock().now().to_msg()
 
         if valid:
-            self.publish_base(stamp, command.base_linear, command.base_angular)
-            self.publish_arm(stamp, command)
+            base_linear = command.base_linear * self.linear_speed
+            base_angular = command.base_angular * self.angular_speed
+            linear, angular = self.arm_twist(command)
+            blocked = []
+            reasons = []
+            if self.safety_enabled:
+                decision = self.check_safety(
+                    now, base_linear, base_angular, linear, angular)
+                if decision is None:
+                    base_linear = 0.0
+                    base_angular = 0.0
+                    linear = [0.0, 0.0, 0.0]
+                    angular = [0.0, 0.0, 0.0]
+                    blocked = ['safety']
+                    reasons = ['waiting for safety state']
+                    self.smoother.reset()
+                else:
+                    base_linear = decision.base_linear
+                    base_angular = decision.base_angular
+                    linear = decision.arm_linear
+                    angular = decision.arm_angular
+                    blocked = decision.blocked
+                    reasons = decision.reasons
+                    if blocked:
+                        self.smoother.cut(blocked)
+            base_linear, base_angular, linear, angular = self.smoother.update(
+                now, base_linear, base_angular, linear, angular)
+            if blocked:
+                text = reasons[0] if reasons else ', '.join(blocked)
+                self.set_message('BLOCKED: ' + text, 0.4)
+            self.publish_base(stamp, base_linear, base_angular)
+            self.publish_arm(stamp, linear, angular)
         else:
+            self.smoother.reset()
             self.publish_base(stamp, 0.0, 0.0)
-            self.publish_arm(stamp, None)
+            self.publish_arm(stamp, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
 
     def publish_zeros(self):
         stamp = self.get_clock().now().to_msg()
         self.publish_base(stamp, 0.0, 0.0)
         self.arm_was_active = True
-        self.publish_arm(stamp, None)
+        self.publish_arm(stamp, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
 
     def consume_gripper(self):
         with self.lock:
